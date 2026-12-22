@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Spin engine — minimal test</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #14121f; color: #eee; text-align: center; padding: 2rem; }
+  canvas { background: #2a2540; border-radius: 50%; cursor: pointer; }
+  pre { text-align: left; display: inline-block; background: #1e1b2e; padding: 1rem 1.5rem; border-radius: 8px; min-width: 340px; }
+  button { padding: 0.5rem 1.5rem; font-size: 1rem; margin-top: 1rem; }
+</style>
+</head>
+<body>
+  <h2>Minimal spin-engine test</h2>
+  <p>Click the wheel. Diagnostics update live below.</p>
+  <canvas id="c" width="300" height="300"></canvas>
+  <div><button id="b" type="button">Spin (same as clicking wheel)</button></div>
+  <pre id="diag">waiting for spin…</pre>
+
+<script>
+(() => {
+  "use strict";
+  const c = document.getElementById("c");
+  const ctx = c.getContext("2d");
+  const diag = document.getElementById("diag");
+  const COLORS = ["#ffd6a5", "#bde0fe", "#caffbf", "#ffadad"];
+  let rotation = 0, spinning = false;
+  let ticks = 0, rafTicks = 0;
+
+  // Probe: count rAF and interval callbacks for 1s on load
+  let rafCount = 0, intCount = 0;
+  const t0 = performance.now();
+  (function rafProbe() { rafCount++; if (performance.now() - t0 < 1000) requestAnimationFrame(rafProbe); })();
+  const intProbe = setInterval(() => { intCount++; if (performance.now() - t0 >= 1000) { clearInterval(intProbe); report("idle"); } }, 16);
+
+  function draw() {
+    const R = 140, n = 4, sweep = (Math.PI * 2) / n;
+    ctx.clearRect(0, 0, 300, 300);
+    ctx.save();
+    ctx.translate(150, 150);
+    ctx.rotate(rotation);
+    for (let i = 0; i < n; i++) {
+      ctx.beginPath(); ctx.moveTo(0, 0);
+      ctx.arc(0, 0, R, -Math.PI / 2 + i * sweep, -Math.PI / 2 + (i + 1) * sweep);
+      ctx.closePath(); ctx.fillStyle = COLORS[i]; ctx.fill();
+    }
+    ctx.restore();
+    // fixed arrow
+    ctx.beginPath(); ctx.moveTo(140, 6); ctx.lineTo(160, 6); ctx.lineTo(150, 26); ctx.closePath();
+    ctx.fillStyle = "#ffb347"; ctx.fill();
+  }
+
+  function report(state) {
+    diag.textContent =
+      "state:        " + state + "\n" +
+      "timer ticks:  " + ticks + "\n" +
+      "rotation rad: " + (Number.isFinite(rotation) ? rotation.toFixed(3) : "NaN !!!") + "\n" +
+      "rAF ops/s:    " + rafCount + "\n" +
+      "timer ops/s:  " + intCount + "\n" +
+      "(rAF ~60 = healthy; rAF ~0 while timers tick = display-link throttling)";
+  }
+
+  // THE ENGINE UNDER TEST — same mechanism as app.js #animate
+  function animate(from, to, duration, done) {
+    const startAt = performance.now();
+    const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+    let timer = null;
+    const finish = () => { clearInterval(timer); rotation = to; draw(); done(); };
+    timer = setInterval(() => {
+      const t = Math.min(Math.max((performance.now() - startAt) / duration, 0), 1);
+      ticks++;
+      if (t >= 1) { report("finished"); finish(); return; }
+      rotation = from + (to - from) * easeOutCubic(t);
+      draw();
+      if (ticks % 10 === 0) report("spinning");
+    }, 1000 / 60);
+  }
+
+  function spin() {
+    if (spinning) return;
+    spinning = true; ticks = 0;
+    animate(rotation, rotation + (3 + Math.random()) * Math.PI * 2 + Math.random() * 6, 3400, () => { spinning = false; report("landed"); });
+  }
+
+  c.addEventListener("click", spin);
+  document.getElementById("b").addEventListener("click", spin);
+  draw();
+})();
+</script>
+</body>
+</html>
